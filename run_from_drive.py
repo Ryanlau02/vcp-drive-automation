@@ -94,6 +94,11 @@ def main():
     print(f"Copied {xlsx_files[0].name} -> latest_results.xlsx")
 
     html_text = html_files[0].read_text(encoding="utf-8")
+
+    # Sanitize invalid JSON tokens (NaN, Infinity) so every stock canvas renders cleanly
+    html_text = re.sub(r"\bNaN\b", "null", html_text)
+    html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
+
     download_banner = (
         '<div style="background:#161b22; border-bottom:1px solid #30363d; padding:10px 16px; '
         'display:flex; justify-content:space-between; align-items:center; font-family:sans-serif;">'
