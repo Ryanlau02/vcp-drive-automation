@@ -19,7 +19,6 @@ def main():
 
     sa_info = json.loads(sa_json_str)
     drive_scope = "".join(["https://", "www.", "googleapis.com", "/auth/drive.readonly"])
-
     creds = service_account.Credentials.from_service_account_info(
         sa_info, scopes=[drive_scope]
     )
@@ -54,6 +53,16 @@ def main():
         done = False
         while not done:
             _, done = downloader.next_chunk()
+
+    # Patch NoneType formatting in build_interactive_1col_html if present
+    code_text = local_script.read_text(encoding="utf-8")
+    if "def build_interactive_1col_html(" in code_text and "merged_vcp = merged_vcp.fillna(0)" not in code_text:
+        code_text = code_text.replace(
+            "full_html = build_interactive_1col_html(",
+            "merged_vcp = merged_vcp.fillna(0)\n    full_html = build_interactive_1col_html(",
+            1,
+        )
+        local_script.write_text(code_text, encoding="utf-8")
 
     # 2. Execute the downloaded screener script
     print(f"Running {local_script.name}...")
