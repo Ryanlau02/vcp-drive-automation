@@ -33,26 +33,33 @@ def patch_html_builder(code_text: str) -> str:
 
 def fix_chart_scaling_and_gap(html_text: str) -> str:
     # 1. Prevent 0/null SMA200 values on early bars from dragging minPrice down to 0
+    # Covers both Math.min/max and conditional checks (if (b.sma200 !== null) / if (v != null))
     html_text = re.sub(
-        r"Math\.min\(\.\.\.([^)]+)\)",
-        r"Math.min(...(\1).filter(v => typeof v === 'number' && isFinite(v) && v > 0))",
+        r"\b(b\.sma\d+|sma\d+)\s*!==\s*null\b",
+        r"\1 !== null && \1 > 0",
         html_text,
     )
     html_text = re.sub(
-        r"Math\.max\(\.\.\.([^)]+)\)",
-        r"Math.max(...(\1).filter(v => typeof v === 'number' && isFinite(v) && v > 0))",
+        r"\b(b\.sma\d+|sma\d+)\s*!=\s*null\b",
+        r"\1 != null && \1 > 0",
         html_text,
     )
 
-    # 2. Tighten gap between price area and volume bars (expand price area to 76% height)
-    html_text = html_text.replace("* 0.68", "* 0.77")
-    html_text = html_text.replace("* 0.65", "* 0.77")
-    html_text = html_text.replace("* 0.70", "* 0.77")
+    # 2. Tighten gap between price area and volume bars (expand price area to 78% height)
+    for old_ratio in ["* 0.62", "* 0.64", "* 0.65", "* 0.66", "* 0.68", "* 0.70", "* 0.72"]:
+        html_text = html_text.replace(old_ratio, "* 0.78")
 
-    # 3. Skip drawing SMA segments where value <= 0 so lines don't plunge to 0
+    # 3. Also clamp minP so it can never drop below 85% of the lowest visible candle low
     html_text = re.sub(
-        r"if\s*\(\s*(val|v|sma\w*)\s*!==\s*null\s*\)",
-        r"if (\1 !== null && \1 > 0)",
+        r"(const\s+pad\s*=\s*\(maxP\s*-\s*minP\)\s*\*\s*[0-9.]+;)",
+        r"const _lows = visible.map(x => x.l).filter(v => v > 0); "
+        r"if (_lows.length) { const _minL = Math.min(..._lows); if (minP < _minL * 0.85) minP = _minL; }\n      \1",
+        html_text,
+    )
+    html_text = re.sub(
+        r"(let\s+pad\s*=\s*\(maxPrice\s*-\s*minPrice\)\s*\*\s*[0-9.]+;)",
+        r"const _lows = visible.map(x => x.l).filter(v => v > 0); "
+        r"if (_lows.length) { const _minL = Math.min(..._lows); if (minPrice < _minL * 0.85) minPrice = _minL; }\n      \1",
         html_text,
     )
     return html_text
