@@ -54,21 +54,33 @@ def main():
         while not done:
             _, done = downloader.next_chunk()
 
-    # Patch NoneType formatting in build_interactive_1col_html if present
+    # 2. Sanitize None values inside build_interactive_1col_html before running
     code_text = local_script.read_text(encoding="utf-8")
-    if "def build_interactive_1col_html(" in code_text and "merged_vcp = merged_vcp.fillna(0)" not in code_text:
-        code_text = code_text.replace(
-            "full_html = build_interactive_1col_html(",
-            "merged_vcp = merged_vcp.fillna(0)\n    full_html = build_interactive_1col_html(",
-            1,
+    if "def build_interactive_1col_html(" in code_text:
+        helper = (
+            "def build_interactive_1col_html(vcp_df, ohlcv_dict, out_path):\n"
+            "    if hasattr(vcp_df, 'fillna'):\n"
+            "        vcp_df = vcp_df.fillna(0)\n"
         )
-        local_script.write_text(code_text, encoding="utf-8")
+        # Replace function signature cleanly to guarantee None values become 0
+        lines = code_text.splitlines()
+        new_lines = []
+        for line in lines:
+            if line.startswith("def build_interactive_1col_html("):
+                new_lines.append(line)
+                param_name = line.split("(")[1].split(",")[0].strip()
+                new_lines.append(f"    if hasattr({param_name}, 'fillna'): {param_name} = {param_name}.fillna(0)")
+                new_lines.append(f"    for _c in getattr({param_name}, 'columns', []):")
+                new_lines.append(f"        {param_name}[_c] = {param_name}[_c].apply(lambda x: 0 if x is None else x)")
+            else:
+                new_lines.append(line)
+        local_script.write_text("\n".join(new_lines), encoding="utf-8")
 
-    # 2. Execute the downloaded screener script
+    # 3. Execute the downloaded screener script
     print(f"Running {local_script.name}...")
     subprocess.run([sys.executable, str(local_script)], cwd=str(work_dir), check=True)
 
-    # 3. Copy generated Excel & HTML to repository root for GitHub Pages
+    # 4. Copy generated Excel & HTML to repository root for GitHub Pages
     xlsx_files = sorted(work_dir.glob("vcp_screener_results_*.xlsx"), key=lambda p: p.stat().st_mtime, reverse=True)
     html_files = sorted(work_dir.glob("vcp_charts_*.html"), key=lambda p: p.stat().st_mtime, reverse=True)
 
