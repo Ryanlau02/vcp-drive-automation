@@ -31,35 +31,6 @@ def patch_html_builder(code_text: str) -> str:
     return before + helper + patched_body + rest
 
 
-def fix_chart_layout_and_scaling(html_text: str) -> str:
-    # 1. Convert any 0 values inside sma20/sma50/sma200 JSON arrays back to null
-    html_text = re.sub(
-        r'("sma(?:20|50|200)"\s*:\s*\[)([^\]]+)(\])',
-        lambda m: m.group(1)
-        + re.sub(r'(?<![0-9.])0(?:\.0+)?(?![0-9.])', 'null', m.group(2))
-        + m.group(3),
-        html_text,
-    )
-
-    # 2. Ensure JS never treats null or 0 as a valid minimum price when zooming
-    html_text = re.sub(
-        r"(\b(?:b\.sma\d+|sma\d+|v|val)\b)\s*!==\s*null",
-        r"(\1 !== null && \1 > 0)",
-        html_text,
-    )
-    html_text = re.sub(
-        r"(\b(?:b\.sma\d+|sma\d+|v|val)\b)\s*!=\s*null",
-        r"(\1 != null && \1 > 0)",
-        html_text,
-    )
-
-    # 3. Restore original tight price-to-volume ratio (no big gap above volume)
-    for ratio in ["* 0.77", "* 0.78", "* 0.65", "* 0.68"]:
-        html_text = html_text.replace(ratio, "* 0.72")
-
-    return html_text
-
-
 def main():
     sa_json_str = os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip()
     folder_id = os.environ.get("GDRIVE_FOLDER_ID", "").strip()
@@ -124,46 +95,15 @@ def main():
 
     html_text = html_files[0].read_text(encoding="utf-8")
 
-    # Sanitize invalid JSON tokens (NaN, Infinity) and prevent null .toFixed(2) crashes
+    # Sanitize any stray NaN/Infinity in JSON data
     html_text = re.sub(r"\bNaN\b", "null", html_text)
     html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
-    html_text = html_text.replace(".toFixed(2)", "?.toFixed(2) ?? '0.00'")
-
-    # Convert 0s in SMA arrays back to null and restore clean price-to-volume layout
-    html_text = fix_chart_layout_and_scaling(html_text)
 
     # Cap mobile devicePixelRatio so Android Chrome renders all 12+ canvases smoothly
     html_text = html_text.replace(
         "window.devicePixelRatio || 1",
         "Math.min(window.devicePixelRatio || 1, 1.75)",
     )
-    html_text = html_text.replace(
-        "window.devicePixelRatio||1",
-        "Math.min(window.devicePixelRatio || 1, 1.75)",
-    )
-
-    redraw_script = """
-<script>
-(function() {
-  function refreshVisibleCanvases() {
-    window.dispatchEvent(new Event('resize'));
-  }
-  window.addEventListener('load', function() {
-    setTimeout(refreshVisibleCanvases, 300);
-    setTimeout(refreshVisibleCanvases, 1000);
-  });
-  let scrollTimer = null;
-  window.addEventListener('scroll', function() {
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(refreshVisibleCanvases, 120);
-  }, { passive: true });
-})();
-</script>
-"""
-    if "</body>" in html_text:
-        html_text = html_text.replace("</body>", redraw_script + "\n</body>", 1)
-    else:
-        html_text += redraw_script
 
     download_banner = (
         '<div style="background:#161b22; border-bottom:1px solid #30363d; padding:10px 16px; '
