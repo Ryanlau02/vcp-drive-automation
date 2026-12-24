@@ -100,6 +100,40 @@ def main():
     html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
     html_text = html_text.replace(".toFixed(2)", "?.toFixed(2) ?? '0.00'")
 
+    # Cap mobile devicePixelRatio at 2 so Android Chrome doesn't exhaust GPU canvas memory after 2 charts
+    html_text = html_text.replace(
+        "window.devicePixelRatio || 1",
+        "Math.min(window.devicePixelRatio || 1, 1.75)",
+    )
+    html_text = html_text.replace(
+        "window.devicePixelRatio||1",
+        "Math.min(window.devicePixelRatio || 1, 1.75)",
+    )
+
+    # Also add a visibility redraw hook so scrolling into view always repaints canvases on Android
+    redraw_script = """
+<script>
+(function() {
+  function refreshVisibleCanvases() {
+    window.dispatchEvent(new Event('resize'));
+  }
+  window.addEventListener('load', function() {
+    setTimeout(refreshVisibleCanvases, 300);
+    setTimeout(refreshVisibleCanvases, 1000);
+  });
+  let scrollTimer = null;
+  window.addEventListener('scroll', function() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(refreshVisibleCanvases, 120);
+  }, { passive: true });
+})();
+</script>
+"""
+    if "</body>" in html_text:
+        html_text = html_text.replace("</body>", redraw_script + "\n</body>", 1)
+    else:
+        html_text += redraw_script
+
     download_banner = (
         '<div style="background:#161b22; border-bottom:1px solid #30363d; padding:10px 16px; '
         'display:flex; justify-content:space-between; align-items:center; font-family:sans-serif;">'
