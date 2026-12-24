@@ -31,37 +31,32 @@ def patch_html_builder(code_text: str) -> str:
     return before + helper + patched_body + rest
 
 
-def fix_chart_scaling_and_gap(html_text: str) -> str:
-    # 1. Prevent 0/null SMA200 values on early bars from dragging minPrice down to 0
-    # Covers both Math.min/max and conditional checks (if (b.sma200 !== null) / if (v != null))
+def fix_chart_layout_and_scaling(html_text: str) -> str:
+    # 1. Convert any 0 values inside sma20/sma50/sma200 JSON arrays back to null
     html_text = re.sub(
-        r"\b(b\.sma\d+|sma\d+)\s*!==\s*null\b",
-        r"\1 !== null && \1 > 0",
-        html_text,
-    )
-    html_text = re.sub(
-        r"\b(b\.sma\d+|sma\d+)\s*!=\s*null\b",
-        r"\1 != null && \1 > 0",
+        r'("sma(?:20|50|200)"\s*:\s*\[)([^\]]+)(\])',
+        lambda m: m.group(1)
+        + re.sub(r'(?<![0-9.])0(?:\.0+)?(?![0-9.])', 'null', m.group(2))
+        + m.group(3),
         html_text,
     )
 
-    # 2. Tighten gap between price area and volume bars (expand price area to 78% height)
-    for old_ratio in ["* 0.62", "* 0.64", "* 0.65", "* 0.66", "* 0.68", "* 0.70", "* 0.72"]:
-        html_text = html_text.replace(old_ratio, "* 0.78")
+    # 2. Ensure JS never treats null or 0 as a valid minimum price when zooming
+    html_text = re.sub(
+        r"(\b(?:b\.sma\d+|sma\d+|v|val)\b)\s*!==\s*null",
+        r"(\1 !== null && \1 > 0)",
+        html_text,
+    )
+    html_text = re.sub(
+        r"(\b(?:b\.sma\d+|sma\d+|v|val)\b)\s*!=\s*null",
+        r"(\1 != null && \1 > 0)",
+        html_text,
+    )
 
-    # 3. Also clamp minP so it can never drop below 85% of the lowest visible candle low
-    html_text = re.sub(
-        r"(const\s+pad\s*=\s*\(maxP\s*-\s*minP\)\s*\*\s*[0-9.]+;)",
-        r"const _lows = visible.map(x => x.l).filter(v => v > 0); "
-        r"if (_lows.length) { const _minL = Math.min(..._lows); if (minP < _minL * 0.85) minP = _minL; }\n      \1",
-        html_text,
-    )
-    html_text = re.sub(
-        r"(let\s+pad\s*=\s*\(maxPrice\s*-\s*minPrice\)\s*\*\s*[0-9.]+;)",
-        r"const _lows = visible.map(x => x.l).filter(v => v > 0); "
-        r"if (_lows.length) { const _minL = Math.min(..._lows); if (minPrice < _minL * 0.85) minPrice = _minL; }\n      \1",
-        html_text,
-    )
+    # 3. Restore original tight price-to-volume ratio (no big gap above volume)
+    for ratio in ["* 0.77", "* 0.78", "* 0.65", "* 0.68"]:
+        html_text = html_text.replace(ratio, "* 0.72")
+
     return html_text
 
 
@@ -134,8 +129,8 @@ def main():
     html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
     html_text = html_text.replace(".toFixed(2)", "?.toFixed(2) ?? '0.00'")
 
-    # Fix dynamic price Y-axis scaling on zoom and tighten gap above volume bars
-    html_text = fix_chart_scaling_and_gap(html_text)
+    # Convert 0s in SMA arrays back to null and restore clean price-to-volume layout
+    html_text = fix_chart_layout_and_scaling(html_text)
 
     # Cap mobile devicePixelRatio so Android Chrome renders all 12+ canvases smoothly
     html_text = html_text.replace(
