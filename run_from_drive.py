@@ -31,6 +31,33 @@ def patch_html_builder(code_text: str) -> str:
     return before + helper + patched_body + rest
 
 
+def fix_chart_scaling_and_gap(html_text: str) -> str:
+    # 1. Prevent 0/null SMA200 values on early bars from dragging minPrice down to 0
+    html_text = re.sub(
+        r"Math\.min\(\.\.\.([^)]+)\)",
+        r"Math.min(...(\1).filter(v => typeof v === 'number' && isFinite(v) && v > 0))",
+        html_text,
+    )
+    html_text = re.sub(
+        r"Math\.max\(\.\.\.([^)]+)\)",
+        r"Math.max(...(\1).filter(v => typeof v === 'number' && isFinite(v) && v > 0))",
+        html_text,
+    )
+
+    # 2. Tighten gap between price area and volume bars (expand price area to 76% height)
+    html_text = html_text.replace("* 0.68", "* 0.77")
+    html_text = html_text.replace("* 0.65", "* 0.77")
+    html_text = html_text.replace("* 0.70", "* 0.77")
+
+    # 3. Skip drawing SMA segments where value <= 0 so lines don't plunge to 0
+    html_text = re.sub(
+        r"if\s*\(\s*(val|v|sma\w*)\s*!==\s*null\s*\)",
+        r"if (\1 !== null && \1 > 0)",
+        html_text,
+    )
+    return html_text
+
+
 def main():
     sa_json_str = os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip()
     folder_id = os.environ.get("GDRIVE_FOLDER_ID", "").strip()
@@ -100,7 +127,10 @@ def main():
     html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
     html_text = html_text.replace(".toFixed(2)", "?.toFixed(2) ?? '0.00'")
 
-    # Cap mobile devicePixelRatio at 2 so Android Chrome doesn't exhaust GPU canvas memory after 2 charts
+    # Fix dynamic price Y-axis scaling on zoom and tighten gap above volume bars
+    html_text = fix_chart_scaling_and_gap(html_text)
+
+    # Cap mobile devicePixelRatio so Android Chrome renders all 12+ canvases smoothly
     html_text = html_text.replace(
         "window.devicePixelRatio || 1",
         "Math.min(window.devicePixelRatio || 1, 1.75)",
@@ -110,7 +140,6 @@ def main():
         "Math.min(window.devicePixelRatio || 1, 1.75)",
     )
 
-    # Also add a visibility redraw hook so scrolling into view always repaints canvases on Android
     redraw_script = """
 <script>
 (function() {
