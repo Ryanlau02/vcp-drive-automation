@@ -54,21 +54,15 @@ def main():
         while not done:
             _, done = downloader.next_chunk()
 
-    # 2. Sanitize None values inside build_interactive_1col_html before running
+    # 2. Strip type annotations on param_name and convert None -> 0 inside build_interactive_1col_html
     code_text = local_script.read_text(encoding="utf-8")
     if "def build_interactive_1col_html(" in code_text:
-        helper = (
-            "def build_interactive_1col_html(vcp_df, ohlcv_dict, out_path):\n"
-            "    if hasattr(vcp_df, 'fillna'):\n"
-            "        vcp_df = vcp_df.fillna(0)\n"
-        )
-        # Replace function signature cleanly to guarantee None values become 0
         lines = code_text.splitlines()
         new_lines = []
         for line in lines:
             if line.startswith("def build_interactive_1col_html("):
                 new_lines.append(line)
-                param_name = line.split("(")[1].split(",")[0].strip()
+                param_name = line.split("(")[1].split(",")[0].split(":")[0].strip()
                 new_lines.append(f"    if hasattr({param_name}, 'fillna'): {param_name} = {param_name}.fillna(0)")
                 new_lines.append(f"    for _c in getattr({param_name}, 'columns', []):")
                 new_lines.append(f"        {param_name}[_c] = {param_name}[_c].apply(lambda x: 0 if x is None else x)")
