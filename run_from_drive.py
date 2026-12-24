@@ -9,7 +9,8 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-SCOPES = ["https://googleapis.com"]
+SCOPES=["https://googleapis.com" + "/auth/drive.readonly"]
+
 
 def get_drive_service():
     creds_json = os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip()
