@@ -18,7 +18,7 @@ def main():
         raise RuntimeError("Missing GDRIVE_SERVICE_ACCOUNT_JSON or GDRIVE_FOLDER_ID secret.")
 
     sa_info = json.loads(sa_json_str)
-    drive_scope = "https://" + "https://googleapis.com" + "/auth/drive.readonly"
+        drive_scope = "".join(["https://", "www.", "googleapis.com", "/auth/drive.readonly"])
     creds = service_account.Credentials.from_service_account_info(
         sa_info, scopes=[drive_scope]
     )
