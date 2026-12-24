@@ -95,9 +95,10 @@ def main():
 
     html_text = html_files[0].read_text(encoding="utf-8")
 
-    # Sanitize invalid JSON tokens (NaN, Infinity) so every stock canvas renders cleanly
+    # Sanitize invalid JSON tokens (NaN, Infinity) and prevent null .toFixed(2) crashes
     html_text = re.sub(r"\bNaN\b", "null", html_text)
     html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
+    html_text = html_text.replace(".toFixed(2)", "?.toFixed(2) ?? '0.00'")
 
     download_banner = (
         '<div style="background:#161b22; border-bottom:1px solid #30363d; padding:10px 16px; '
