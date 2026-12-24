@@ -764,7 +764,7 @@ function initChart(stock) {
         }
 
         const xStep = plotW / n;
-        const barW = Math.max(1.6, xStep * 0.66);
+        const barW = Math.max(1.6, xStep * 0.78);
 
         const priceToY = p => padTop + ((maxP - p) / (maxP - minP)) * priceH;
         const volToY = v => volTop + volH - (v / maxV) * volH;
