@@ -2,14 +2,16 @@ name: Scheduled Google Drive VCP Screener
 
 on:
   schedule:
-    # Runs at 21:30 UTC (5:30 AM HKT) Tuesday-Saturday (after Mon-Fri US market close)
+    # Runs at 21:30 UTC (5:30 AM HKT) Tue-Sat (after Mon-Fri US market close)
     - cron: '30 21 * * 2-6'
-  workflow_dispatch: # Allows manual 1-tap runs anytime from the GitHub phone app
+  workflow_dispatch: # Allows manual 1-tap run anytime from GitHub app or browser
+
+permissions:
+  contents: write
 
 jobs:
   run-drive-screener:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout GitHub repository
         uses: actions/checkout@v4
@@ -24,9 +26,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install finvizfinance openpyxl yfinance pandas numpy google-api-python-client google-auth
 
-      - name: Download, Run, and Upload Results to Google Drive
+      - name: Download from Google Drive and Run Screener
         env:
           GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
-          SCRIPT_NAME: "VCP_stock_screener-v19.py"
         run: python run_from_drive.py
+
+      - name: Commit and Push Chart & Excel to GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add index.html latest_results.xlsx
+          git commit -m "Update VCP screener results $(date -u +'%Y-%m-%d %H:%M UTC')" || exit 0
+          git push
