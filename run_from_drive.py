@@ -1,4 +1,3 @@
-import io
 import json
 import os
 from pathlib import Path
@@ -19,7 +18,7 @@ def main():
         raise RuntimeError("Missing GDRIVE_SERVICE_ACCOUNT_JSON or GDRIVE_FOLDER_ID secret.")
 
     sa_info = json.loads(sa_json_str)
-    drive_scope = "https://googleapis.com" + "/auth/drive.readonly"
+    drive_scope = "https://" + "https://googleapis.com" + "/auth/drive.readonly"
     creds = service_account.Credentials.from_service_account_info(
         sa_info, scopes=[drive_scope]
     )
