@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,26 @@ import sys
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
+
+
+def patch_html_builder(code_text: str) -> str:
+    idx = code_text.find("def build_interactive_1col_html(")
+    if idx == -1:
+        return code_text
+
+    helper = "def _sf(v):\n    return 0.0 if v is None else v\n\n"
+    before = code_text[:idx]
+    after = code_text[idx:]
+    end_idx = after.find("\ndef ", 10)
+    func_body = after if end_idx == -1 else after[:end_idx]
+    rest = "" if end_idx == -1 else after[end_idx:]
+
+    patched_body = re.sub(
+        r"\{([^{}:]+):([^{}]+f)\}",
+        r"{_sf(\1):\2}",
+        func_body,
+    )
+    return before + helper + patched_body + rest
 
 
 def main():
@@ -54,21 +75,9 @@ def main():
         while not done:
             _, done = downloader.next_chunk()
 
-    # 2. Strip type annotations on param_name and convert None -> 0 inside build_interactive_1col_html
+    # 2. Wrap float format expressions in build_interactive_1col_html against None
     code_text = local_script.read_text(encoding="utf-8")
-    if "def build_interactive_1col_html(" in code_text:
-        lines = code_text.splitlines()
-        new_lines = []
-        for line in lines:
-            if line.startswith("def build_interactive_1col_html("):
-                new_lines.append(line)
-                param_name = line.split("(")[1].split(",")[0].split(":")[0].strip()
-                new_lines.append(f"    if hasattr({param_name}, 'fillna'): {param_name} = {param_name}.fillna(0)")
-                new_lines.append(f"    for _c in getattr({param_name}, 'columns', []):")
-                new_lines.append(f"        {param_name}[_c] = {param_name}[_c].apply(lambda x: 0 if x is None else x)")
-            else:
-                new_lines.append(line)
-        local_script.write_text("\n".join(new_lines), encoding="utf-8")
+    local_script.write_text(patch_html_builder(code_text), encoding="utf-8")
 
     # 3. Execute the downloaded screener script
     print(f"Running {local_script.name}...")
