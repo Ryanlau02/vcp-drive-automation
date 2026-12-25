@@ -1,0 +1,70 @@
+name: Every 5m Timestamp Excel Email
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  send-timestamp-excel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install openpyxl
+        run: pip install openpyxl
+
+      - name: Generate Excel with timestamp in A1
+        id: gen
+        env:
+          TZ: Asia/Hong_Kong
+        run: |
+          python - <<'EOF'
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          import openpyxl
+
+          now_hkt = datetime.now(ZoneInfo("Asia/Hong_Kong"))
+          stamp = now_hkt.strftime("%Y-%m-%d %H:%M:%S HKT")
+          file_tag = now_hkt.strftime("%Y%m%d_%H%M%S")
+
+          out_dir = Path("heartbeat_exports")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          out_path = out_dir / f"run_timestamp_{file_tag}.xlsx"
+
+          wb = openpyxl.Workbook()
+          ws = wb.active
+          ws.title = "Timestamp"
+          ws["A1"] = stamp
+          wb.save(out_path)
+
+          print(f"FILE_PATH={out_path}")
+          print(f"STAMP={stamp}")
+          EOF
+          {
+            echo "file_path=$(ls -t heartbeat_exports/run_timestamp_*.xlsx | head -n 1)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Email Excel file
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_APP_PASSWORD }}
+          subject: "5-Min Timestamp Excel"
+          to: ${{ secrets.NOTIFY_EMAIL }}
+          from: "GitHub Actions <${{ secrets.SMTP_USERNAME }}>"
+          body: "Attached is the Excel file with the run timestamp in cell A1."
+          attachments: ${{ steps.gen.outputs.file_path }}
