@@ -1,125 +1,60 @@
-import json
 import os
-from pathlib import Path
-import re
+import io
+import json
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 
-def patch_html_builder(code_text: str) -> str:
-    idx = code_text.find("def build_interactive_1col_html(")
-    if idx == -1:
-        return code_text
-
-    helper = "def _sf(v):\n    return 0.0 if v is None else v\n\n"
-    before = code_text[:idx]
-    after = code_text[idx:]
-    end_idx = after.find("\ndef ", 10)
-    func_body = after if end_idx == -1 else after[:end_idx]
-    rest = "" if end_idx == -1 else after[end_idx:]
-
-    patched_body = re.sub(
-        r"\{([^{}:]+):([^{}]+f)\}",
-        r"{_sf(\1):\2}",
-        func_body,
-    )
-    return before + helper + patched_body + rest
-
-
 def main():
-    sa_json_str = os.environ.get("GDRIVE_SERVICE_ACCOUNT_JSON", "").strip()
-    folder_id = os.environ.get("GDRIVE_FOLDER_ID", "").strip()
+    sa_json = os.environ["GDRIVE_SERVICE_ACCOUNT_JSON"]
+    folder_id = os.environ["GDRIVE_FOLDER_ID"].strip()
 
-    if not sa_json_str or not folder_id:
-        raise RuntimeError("Missing GDRIVE_SERVICE_ACCOUNT_JSON or GDRIVE_FOLDER_ID secret.")
-
-    sa_info = json.loads(sa_json_str)
-    drive_scope = "".join(["https://", "www.", "googleapis.com", "/auth/drive.readonly"])
+    creds_info = json.loads(sa_json)
     creds = service_account.Credentials.from_service_account_info(
-        sa_info, scopes=[drive_scope]
+        creds_info,
+        scopes=["https://www.googleapis.com/auth/drive.readonly"],
     )
-    drive_service = build("drive", "v3", credentials=creds)
+    service = build("drive", "v3", credentials=creds)
 
-    work_dir = Path("/tmp/vcp_work")
-    work_dir.mkdir(parents=True, exist_ok=True)
-
-    # 1. Find the latest VCP_stock_screener*.py in your Google Drive folder
-    query = (
-        f"'{folder_id}' in parents and trashed = false "
-        "and name contains 'VCP_stock_screener' and name contains '.py'"
-    )
-    res = drive_service.files().list(
+    query = f"'{folder_id}' in parents and name contains '.py' and trashed = false"
+    results = service.files().list(
         q=query,
-        fields="files(id, name, modifiedTime)",
         orderBy="modifiedTime desc",
-        pageSize=10,
+        fields="files(id, name, modifiedTime)",
     ).execute()
+    files = results.get("files", [])
+    if not files:
+        print("No .py file found in Google Drive folder.")
+        sys.exit(1)
 
-    py_files = [f for f in res.get("files", []) if f["name"].endswith(".py")]
-    if not py_files:
-        raise FileNotFoundError(f"No VCP_stock_screener*.py found in Google Drive folder {folder_id}")
+    latest = files[0]
+    print(f"Downloading latest script: {latest['name']} ({latest['modifiedTime']})")
 
-    target_py = py_files[0]
-    local_script = work_dir / target_py["name"]
-    print(f"Downloading latest screener from Google Drive: {target_py['name']} ({target_py['id']})")
+    request = service.files().get_media(fileId=latest["id"])
+    local_script = Path("screener_drive.py")
+    buf = io.BytesIO()
+    downloader = MediaIoBaseDownload(buf, request)
+    done = False
+    while not done:
+        _, done = downloader.next_chunk()
 
-    request = drive_service.files().get_media(fileId=target_py["id"])
-    with open(local_script, "wb") as fh:
-        downloader = MediaIoBaseDownload(fh, request)
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
+    local_script.write_bytes(buf.getvalue())
 
-    # 2. Wrap float format expressions in build_interactive_1col_html against None
-    code_text = local_script.read_text(encoding="utf-8")
-    local_script.write_text(patch_html_builder(code_text), encoding="utf-8")
+    print("Running screener (Excel only)...")
+    subprocess.run([sys.executable, str(local_script)], check=True)
 
-    # 3. Execute the downloaded screener script
-    print(f"Running {local_script.name}...")
-    subprocess.run([sys.executable, str(local_script)], cwd=str(work_dir), check=True)
-
-    # 4. Copy generated Excel & HTML to repository root for GitHub Pages
-    xlsx_files = sorted(work_dir.glob("vcp_screener_results_*.xlsx"), key=lambda p: p.stat().st_mtime, reverse=True)
-    html_files = sorted(work_dir.glob("vcp_charts_*.html"), key=lambda p: p.stat().st_mtime, reverse=True)
-
-    if not xlsx_files or not html_files:
-        raise FileNotFoundError("Screener finished but no .xlsx or .html output file was found.")
-
-    shutil.copy2(xlsx_files[0], Path("latest_results.xlsx"))
-    print(f"Copied {xlsx_files[0].name} -> latest_results.xlsx")
-
-    html_text = html_files[0].read_text(encoding="utf-8")
-
-    # Sanitize any stray NaN/Infinity in JSON data
-    html_text = re.sub(r"\bNaN\b", "null", html_text)
-    html_text = re.sub(r"-?\bInfinity\b", "null", html_text)
-
-    # Cap mobile devicePixelRatio so Android Chrome renders all 12+ canvases smoothly
-    html_text = html_text.replace(
-        "window.devicePixelRatio || 1",
-        "Math.min(window.devicePixelRatio || 1, 1.75)",
-    )
-
-    download_banner = (
-        '<div style="background:#161b22; border-bottom:1px solid #30363d; padding:10px 16px; '
-        'display:flex; justify-content:space-between; align-items:center; font-family:sans-serif;">'
-        '<span style="color:#c9d1d9; font-size:13px;">Auto-updated via GitHub Actions</span>'
-        '<a href="latest_results.xlsx" download style="background:#238636; color:#ffffff; '
-        'padding:6px 12px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">'
-        'Download Excel (.xlsx)</a></div>'
-    )
-    if "<body>" in html_text:
-        html_text = html_text.replace("<body>", "<body>\n" + download_banner, 1)
+    xlsx_files = sorted(Path(".").glob("vcp_screener_results_*.xlsx"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if xlsx_files:
+        shutil.copy2(xlsx_files[0], Path("latest_results.xlsx"))
+        print(f"Copied {xlsx_files[0].name} -> latest_results.xlsx")
     else:
-        html_text = download_banner + "\n" + html_text
-
-    Path("index.html").write_text(html_text, encoding="utf-8")
-    print(f"Copied {html_files[0].name} -> index.html")
+        print("Warning: No Excel output file found.")
 
 
 if __name__ == "__main__":
