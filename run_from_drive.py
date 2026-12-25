@@ -1,6 +1,6 @@
-import os
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +9,15 @@ from pathlib import Path
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
+
+
+def find_latest_file(pattern: str) -> Path | None:
+    matches = list(Path(".").glob(pattern))
+    if not matches:
+        matches = list(Path(".").rglob(pattern))
+    if not matches:
+        return None
+    return max(matches, key=lambda p: p.stat().st_mtime)
 
 
 def main():
@@ -46,15 +55,23 @@ def main():
 
     local_script.write_bytes(buf.getvalue())
 
-    print("Running screener (Excel only)...")
+    print("Running screener (Excel + HTML dashboard)...")
     subprocess.run([sys.executable, str(local_script)], check=True)
 
-    xlsx_files = sorted(Path(".").glob("vcp_screener_results_*.xlsx"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if xlsx_files:
-        shutil.copy2(xlsx_files[0], Path("latest_results.xlsx"))
-        print(f"Copied {xlsx_files[0].name} -> latest_results.xlsx")
+    latest_xlsx = find_latest_file("vcp_screener_results_*.xlsx")
+    if latest_xlsx:
+        shutil.copy2(latest_xlsx, Path("latest_results.xlsx"))
+        print(f"Copied {latest_xlsx} -> latest_results.xlsx")
     else:
         print("Warning: No Excel output file found.")
+
+    latest_html = find_latest_file("vcp_dashboard_*.html")
+    if latest_html:
+        shutil.copy2(latest_html, Path("index.html"))
+        print(f"Copied {latest_html} -> index.html")
+    else:
+        print("Error: No vcp_dashboard_*.html found. Check that the Drive script is v21_2.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
