@@ -27,11 +27,23 @@ jobs:
 
       - name: Run VCP screener
         env:
-          # Keep your existing Google Drive / screener env vars here if needed
           TZ: Asia/Hong_Kong
+          # If your script needs Google Drive secrets, add them here:
+          # GDRIVE_CREDENTIALS: ${{ secrets.GDRIVE_CREDENTIALS }}
         run: |
-          # Replace with your actual screener command from schedule_drive.yml
-          python screener.py
+          echo "Python files in repo:"
+          find . -maxdepth 3 -name "*.py" -not -path "./.github/*"
+          
+          # Auto-detect the first Python script in the repo root (excluding hidden folders)
+          SCRIPT=$(find . -maxdepth 2 -name "*.py" -not -path "./.github/*" | head -n 1)
+          
+          if [ -z "$SCRIPT" ]; then
+            echo "ERROR: No .py file found in the repository."
+            exit 1
+          fi
+          
+          echo "Running: $SCRIPT"
+          python "$SCRIPT"
 
       - name: Email screener output
         if: always()
@@ -58,7 +70,6 @@ jobs:
           msg["From"] = os.environ["SMTP_USERNAME"]
           msg["To"] = os.environ["NOTIFY_EMAIL"]
 
-          # Exclude .github/workflows or hidden files if any exist
           candidates = [
               p for p in (glob.glob("**/*.xlsx", recursive=True) + glob.glob("**/*.csv", recursive=True))
               if not p.startswith(".github/")
