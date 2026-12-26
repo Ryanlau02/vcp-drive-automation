@@ -24,7 +24,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          python -m pip install google-auth google-api-python-client openpyxl numpy pandas yfinance requests
+          python -m pip install google-auth google-api-python-client openpyxl numpy pandas yfinance requests finvizfinance
 
       - name: Run VCP screener
         env:
