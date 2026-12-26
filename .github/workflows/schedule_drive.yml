@@ -6,7 +6,7 @@ on:
     - cron: '30 10 * * 1-5'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   vcp-screener:
@@ -34,6 +34,29 @@ jobs:
         run: |
           python run_from_drive.py
 
+      - name: Publish updated HTML to GitHub Pages
+        run: |
+          HTML_FILE=$(find . -maxdepth 3 -name "*.html" -not -path "./.github/*" -not -name "index.html" -printf "%T@ %p\n" | sort -n | tail -n 1 | cut -d' ' -f2-)
+          if [ -n "$HTML_FILE" ]; then
+            echo "Found generated HTML: $HTML_FILE"
+            cp "$HTML_FILE" index.html
+          elif [ -f index.html ]; then
+            echo "No separate HTML file found; using existing index.html"
+          else
+            echo "No .html file found in workspace."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then
+            echo "No changes to index.html"
+          else
+            git commit -m "Update VCP screener dashboard HTML"
+            git push
+          fi
+
       - name: Email screener output
         if: always()
         env:
@@ -53,6 +76,7 @@ jobs:
 
           now_hkt = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M HKT")
           status = os.environ.get("JOB_STATUS", "unknown")
+          dashboard_url = "https://ryanlau02.github.io/vcp-drive-automation/"
 
           msg = EmailMessage()
           msg["Subject"] = f"VCP Screener ({status}) - {now_hkt}"
@@ -69,6 +93,7 @@ jobs:
               path = candidates[0]
               msg.set_content(
                   f"Screener finished with status: {status} at {now_hkt}.\n"
+                  f"Dashboard: {dashboard_url}\n"
                   f"Attached latest output: {path}"
               )
               with open(path, "rb") as f:
@@ -80,8 +105,9 @@ jobs:
               msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=os.path.basename(path))
           else:
               msg.set_content(
-                  f"Screener finished with status: {status} at {now_hkt}, "
-                  "but no .xlsx or .csv file was found in the workspace."
+                  f"Screener finished with status: {status} at {now_hkt}.\n"
+                  f"Dashboard: {dashboard_url}\n"
+                  "No .xlsx or .csv file was found in the workspace."
               )
 
           context = ssl.create_default_context()
