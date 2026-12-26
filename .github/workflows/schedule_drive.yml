@@ -1,41 +1,91 @@
 name: Scheduled Google Drive VCP Screener
 
 on:
+  workflow_dispatch: {}
   schedule:
-    # Runs at 21:30 UTC (5:30 AM HKT) Tue-Sat (after Mon-Fri US market close)
-    - cron: '30 21 * * 2-6'
-  workflow_dispatch: # Allows manual 1-tap run anytime from GitHub app or browser
+    - cron: '30 10 * * 1-5'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  run-drive-screener:
+  vcp-screener:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout GitHub repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install all required libraries
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install finvizfinance openpyxl yfinance pandas numpy google-api-python-client google-auth
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-      - name: Download from Google Drive and Run Screener
+      - name: Run VCP screener
         env:
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
-        run: python run_from_drive.py
-
-      - name: Commit and Push Chart & Excel to GitHub
+          # Keep your existing Google Drive / screener env vars here if needed
+          TZ: Asia/Hong_Kong
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add index.html latest_results.xlsx
-          git commit -m "Update VCP screener results $(date -u +'%Y-%m-%d %H:%M UTC')" || exit 0
-          git push
+          # Replace with your actual screener command from schedule_drive.yml
+          python screener.py
+
+      - name: Email screener output
+        if: always()
+        env:
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python - <<'EOF'
+          import glob
+          import os
+          import smtplib
+          import ssl
+          from datetime import datetime
+          from email.message import EmailMessage
+          from zoneinfo import ZoneInfo
+
+          now_hkt = datetime.now(ZoneInfo("Asia/Hong_Kong")).strftime("%Y-%m-%d %H:%M HKT")
+          status = os.environ.get("JOB_STATUS", "unknown")
+
+          msg = EmailMessage()
+          msg["Subject"] = f"VCP Screener ({status}) - {now_hkt}"
+          msg["From"] = os.environ["SMTP_USERNAME"]
+          msg["To"] = os.environ["NOTIFY_EMAIL"]
+
+          # Exclude .github/workflows or hidden files if any exist
+          candidates = [
+              p for p in (glob.glob("**/*.xlsx", recursive=True) + glob.glob("**/*.csv", recursive=True))
+              if not p.startswith(".github/")
+          ]
+          candidates.sort(key=os.path.getmtime, reverse=True)
+
+          if candidates:
+              path = candidates[0]
+              msg.set_content(
+                  f"Screener finished with status: {status} at {now_hkt}.\n"
+                  f"Attached latest output: {path}"
+              )
+              with open(path, "rb") as f:
+                  data = f.read()
+              if path.lower().endswith(".xlsx"):
+                  maintype, subtype = "application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              else:
+                  maintype, subtype = "text", "csv"
+              msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=os.path.basename(path))
+          else:
+              msg.set_content(
+                  f"Screener finished with status: {status} at {now_hkt}, "
+                  "but no .xlsx or .csv file was found in the workspace."
+              )
+
+          context = ssl.create_default_context()
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=context) as server:
+              server.login(os.environ["SMTP_USERNAME"], os.environ["SMTP_APP_PASSWORD"])
+              server.send_message(msg)
+          EOF
