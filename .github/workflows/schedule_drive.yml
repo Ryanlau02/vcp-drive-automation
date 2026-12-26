@@ -29,8 +29,8 @@ jobs:
       - name: Run VCP screener
         env:
           TZ: Asia/Hong_Kong
-          # If run_from_drive.py reads a service account JSON from an env var/secret,
-          # map it here (e.g., GOOGLE_APPLICATION_CREDENTIALS or your existing secret name).
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
         run: |
           python run_from_drive.py
 
